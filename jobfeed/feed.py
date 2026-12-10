@@ -9,7 +9,7 @@ def load(path="data/jobs.json"):
 
 def normalize_city(city):
     c = city.strip()
-    return CITY_ALIASES.get(c, c.title())
+    return CITY_ALIASES.get(c.casefold(), c.title())
 
 def min_years(experience):
     """Smallest number of years a post accepts. 'Fresher'/'Internship' = 0."""
@@ -17,7 +17,7 @@ def min_years(experience):
     if "fresher" in e or "intern" in e:
         return 0
     nums = re.findall(r"\d+", e)
-    return int(nums[-1]) if nums else None
+    return min(map(int, nums), default=None)
 
 def is_fresher(job):
     """A post is for freshers if it accepts 0 or 1 years."""
@@ -28,11 +28,25 @@ def dedupe(jobs):
     """Remove the same post listed twice (same company + title + city)."""
     seen, out = set(), []
     for j in jobs:
-        k = (j["company"], j["title"], j["city"])
+        k = (j["company"].strip().casefold(), j["title"].strip().casefold(),
+             normalize_city(j["city"]).casefold())
         if k not in seen:
             seen.add(k)
             out.append(j)
     return out
 
 def fresher_feed(jobs):
-    return [dict(j, city=normalize_city(j["city"])) for j in dedupe(jobs) if is_fresher(j)]
+    return _clean_feed(jobs, fresher_only=True)
+
+
+def _clean_feed(jobs, fresher_only):
+    return [dict(j, city=normalize_city(j["city"])) for j in dedupe(jobs)
+            if not fresher_only or is_fresher(j)]
+
+
+def search(jobs, city=None, role_contains=None, fresher_only=True):
+    city = normalize_city(city) if city else ""
+    role = role_contains.strip().casefold() if role_contains else ""
+    matches = (job for job in _clean_feed(jobs, fresher_only)
+               if (not city or job["city"] == city) and role in job["title"].casefold())
+    return sorted(matches, key=lambda job: job["posted_on"], reverse=True)
